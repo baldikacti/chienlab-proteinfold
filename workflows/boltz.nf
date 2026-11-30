@@ -5,7 +5,7 @@
 */
 
 include { PROCESS_TSV           } from '../modules/process_tsv'
-include { POOL; poolInput       } from '../modules/pool'
+include { POOL; POOL_ANALYSIS; poolInput   } from '../modules/pool'
 include { PREPARE_BOLTZ_CACHE   } from '../modules/prepare_boltz_cache'
 include { BOLTZ_PREDICT         } from '../modules/boltz_predict'
 include { RANK_AF               } from '../modules/rank_af'
@@ -38,15 +38,24 @@ workflow BOLTZ {
         boltz_cache
     )
 
-    RANK_AF (
-        BOLTZ_PREDICT.out.confidence_json.collect(),
-        'boltz'
-    )
+    if (params.pool) {
+        POOL_ANALYSIS (
+            BOLTZ_PREDICT.out.predictions.collect(),
+            ch_pools_tsv
+        )
+        boltz_results = POOL_ANALYSIS.out.analysis_results
+    } else {
+        RANK_AF (
+            BOLTZ_PREDICT.out.confidence_json.collect(),
+            'boltz'
+        )
+        boltz_results = RANK_AF.out.tsv
+    }
 
     emit:
     preprocessed        = ch_input_raw
     pools_tsv           = ch_pools_tsv
     msa                 = BOLTZ_PREDICT.out.msa
     predictions         = BOLTZ_PREDICT.out.predictions
-    ranked              = RANK_AF.out.tsv
+    ranked              = boltz_results
 }

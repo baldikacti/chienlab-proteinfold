@@ -21,6 +21,10 @@ sample and either direction, so that a close approach predicted by even one mode
 Output is one row per protein pair, sorted by pair_iptm in descending order. With --bait, only pairs
 that include the bait protein (the first protein id of the first pool in pools.tsv) are kept. A
 self-contained HTML report (<output>_report.html) summarising the TSV files is written alongside.
+
+Potential pairs must pass both the pair_iptm and the pair_iptm_z threshold, except in pools of three
+or fewer proteins. Those have three pairs or fewer, too few to score a pair against the rest of its
+pool, so pair_iptm alone decides.
 """
 
 import csv
@@ -39,6 +43,7 @@ SUMMARY_SUFFIX = "_summary_confidences.json"
 
 HEADERS = [
     "pool_name",
+    "n_proteins",
     "protein_a",
     "protein_b",
     "chain_a",
@@ -51,6 +56,9 @@ HEADERS = [
     "min_chain_ptm",
     "has_clash",
 ]
+
+# Smallest pool, in proteins, whose pairs must also pass the pair_iptm_z threshold
+MIN_PROTEINS_FOR_Z = 4
 
 
 def enumerate_chains() -> list[str]:
@@ -192,6 +200,7 @@ def pool_rows(pool_name: str, summaries: dict, protein_ids: list[str]) -> list[d
         rows.append(
             {
                 "pool_name": pool_name,
+                "n_proteins": n_chains,
                 "protein_a": protein_a,
                 "protein_b": protein_b,
                 "chain_a": chain_a,
@@ -238,7 +247,8 @@ def write_thresholded_pairs(
         iptm_threshold: pair_iptm a potential pair must exceed.
         z_threshold: pair_iptm_z a potential pair must exceed.
 
-    Rows are thresholded first. Pairs from models with a clash are inconclusive. Pairs without a
+    Rows are thresholded first. Pairs from models with a clash are inconclusive. Pairs from pools of
+    fewer than MIN_PROTEINS_FOR_Z proteins need only pass iptm_threshold; other pairs without a
     pair_iptm_z are dropped. Within each output, a pair found in several pools is then reduced to
     its row with the highest pair_iptm. A pair with a potential row is left out of inconclusive.
     """
@@ -260,8 +270,10 @@ def write_thresholded_pairs(
             for row in data_rows
             if not row["has_clash"]
             and row["pair_iptm"] > iptm_threshold
-            and row["pair_iptm_z"] != ""
-            and row["pair_iptm_z"] > z_threshold
+            and (
+                row["n_proteins"] < MIN_PROTEINS_FOR_Z
+                or (row["pair_iptm_z"] != "" and row["pair_iptm_z"] > z_threshold)
+            )
         ]
     )
     potential_keys = {pair_key(row) for row in potential}
@@ -290,7 +302,7 @@ def write_thresholded_pairs(
 # --- HTML report -----------------------------------------------------------------------------------
 
 STATUS_LABELS = {
-    "pass": "Passes both thresholds",
+    "pass": "Passes thresholds",
     "clash": "Clash (inconclusive)",
     "below": "Below threshold",
 }
@@ -392,7 +404,8 @@ def _status(row: dict, iptm_threshold: float, z_threshold: float) -> str:
     if _is_clash(row["has_clash"]):
         return "clash"
     iptm, z = _number(row["pair_iptm"]), _number(row["pair_iptm_z"])
-    if iptm is not None and z is not None and iptm > iptm_threshold and z > z_threshold:
+    small_pool = int(row["n_proteins"]) < MIN_PROTEINS_FOR_Z
+    if iptm is not None and iptm > iptm_threshold and (small_pool or (z is not None and z > z_threshold)):
         return "pass"
     return "below"
 
@@ -670,7 +683,10 @@ def write_report(
     statuses = [_status(row, iptm_threshold, z_threshold) for row in rows]
     one = "protein" if bait_id else "pair"
     noun = "proteins" if bait_id else "pairs"
-    rule = f"no clash, pair_iptm &gt; {iptm_threshold:g} and pair_iptm_z &gt; {z_threshold:g}"
+    rule = (
+        f"no clash, pair_iptm &gt; {iptm_threshold:g} and pair_iptm_z &gt; {z_threshold:g}"
+        f" (pair_iptm alone in pools of {MIN_PROTEINS_FOR_Z - 1} or fewer proteins)"
+    )
 
     tiles = "".join(
         f'<div class="tile"><div class="label">{label}</div><div class="value">{value}</div></div>'
@@ -689,7 +705,7 @@ def write_report(
     potential_table = (
         _table(potential, bait_id)
         if potential
-        else '<p class="sub">No pairs passed both thresholds.</p>'
+        else '<p class="sub">No pairs passed the thresholds.</p>'
     )
     clash_table = (
         _table(inconclusive, bait_id)
@@ -707,7 +723,7 @@ def write_report(
             show_iptm_threshold=False,
         )
         if potential
-        else '<p class="sub">No pairs passed both thresholds.</p>'
+        else '<p class="sub">No pairs passed the thresholds.</p>'
     )
     subject = f"Bait {html.escape(bait_id)}" if bait_id else "All vs all"
 

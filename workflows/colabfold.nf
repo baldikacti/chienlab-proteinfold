@@ -5,7 +5,7 @@
 */
 
 include { COLABFOLD_BATCH                       } from '../modules/colabfold_batch'
-include { POOL; poolInput                       } from '../modules/pool'
+include { POOL; POOL_ANALYSIS; poolInput        } from '../modules/pool'
 include { PREPARE_COLABFOLD_CACHE               } from '../modules/prepare_colabfold_cache'
 include { PROCESS_TSV                           } from '../modules/process_tsv'
 include { RANK_AF                               } from '../modules/rank_af'
@@ -43,14 +43,23 @@ workflow COLABFOLD {
             num_recycle
         )
 
-    RANK_AF(
-        COLABFOLD_BATCH.out.json.collect(),
-        'colabfold'
-        )
+    if (params.pool) {
+        POOL_ANALYSIS(
+            COLABFOLD_BATCH.out.scores.collect(),
+            ch_pools_tsv
+            )
+        colabfold_results = POOL_ANALYSIS.out.analysis_results
+    } else {
+        RANK_AF(
+            COLABFOLD_BATCH.out.json.collect(),
+            'colabfold'
+            )
+        colabfold_results = RANK_AF.out.tsv
+    }
 
     emit:
     preprocessed = ch_preprocessed
     pools_tsv    = ch_pools_tsv
     predictions  = COLABFOLD_BATCH.out.results
-    ranked       = RANK_AF.out.tsv
+    ranked       = colabfold_results
 }

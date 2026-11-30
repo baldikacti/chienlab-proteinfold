@@ -17,6 +17,7 @@ process COLABFOLD_BATCH {
     tuple val(accID), path ("*")      , emit: results
     path ("*_toprank.json")           , emit: json
     path ("*.png")                    , emit: multiqc
+    path ("*_scores_rank_*.json")     , emit: scores
 
     script:
     def args = task.ext.args ?: ''

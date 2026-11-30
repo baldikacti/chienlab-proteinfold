@@ -41,9 +41,10 @@ process POOL_ANALYSIS {
     script:
     def args = task.ext.args ?: ''
     def bait_arg = params.pool_mode == 'bait_vs_all' ? "--bait" : ''
+    def analysis_script = [alphafold3: 'afpool_analysis.py', boltz: 'boltzpool_analysis.py', colabfold: 'colabfoldpool_analysis.py'][params.mode]
     """
     mkdir analysis_results
-    afpool_analysis.py \\
+    ${analysis_script} \\
         --input-dir folds \\
         --pools ${pool_tsv} \\
         --output analysis_results/pool_analysis \\
